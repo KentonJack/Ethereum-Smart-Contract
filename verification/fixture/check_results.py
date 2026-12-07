@@ -30,3 +30,14 @@ for runs, status, code in [(0, "error", 2), (5, "passed", 0)]:
                    env=dict(os.environ, FOUNDRY_FUZZ_RUNS=str(runs)))
     fuzz = result["checks"]["testFuzzTransfer(uint256)"]
     assert fuzz["runs"] == runs and fuzz["status"] == ("passed" if runs else "unknown")
+
+for args, mode, status in [
+    (["--return-policy", "typo"], "behavior", "error"),
+    (["malformed", "--prove"], "proof", "unknown"),
+    (["--prove"], "proof", "unknown"),
+    (["--unknown-option", "src/Sample.sol:StandardSample"], "behavior", "error"),
+]:
+    run = subprocess.run([sys.executable, "../tokencheck.py", "--json", *args],
+                         capture_output=True, text=True)
+    report = json.loads(run.stdout)
+    assert (run.returncode, report["mode"], report["status"]) == (2, mode, status), report

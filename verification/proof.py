@@ -14,11 +14,15 @@ def walk(value):
             yield from walk(child)
 
 
-def prove(artifact):
-    source, contract = artifact.rsplit(":", 1)
-    report = {"schema_version": 1, "mode": "proof", "artifact": artifact, "status": "unknown",
+def proof_report(artifact):
+    return {"schema_version": 1, "mode": "proof", "artifact": artifact, "status": "unknown",
               "scope": "Built-in assertions declared in the selected contract under solc CHC semantics",
               "assertions": [], "diagnostics": []}
+
+
+def prove(artifact):
+    source, contract = artifact.rsplit(":", 1)
+    report = proof_report(artifact)
     try:
         content = Path(source).read_bytes()
         settings = {"engine": "chc", "targets": ["assert"], "contracts": {source: [contract]},

@@ -94,9 +94,30 @@ def run_checks(path, directory):
     return "error", {}, (run.stderr or run.stdout or "Invalid Forge output").strip()
 
 
+class CliParser(argparse.ArgumentParser):
+    def error(self, message):
+        options = sys.argv[1:]
+        if "--" in options:
+            options = options[:options.index("--")]
+        if "--json" not in options:
+            super().error(message)
+        if "--prove" in options:
+            from proof import proof_report
+            result = proof_report(getattr(self.arguments, "artifact", None))
+            result["diagnostics"].append(message)
+        else:
+            result = {"schema_version": 1, "mode": "behavior", "status": "error",
+                      "artifact": getattr(self.arguments, "artifact", None),
+                      "return_policy": getattr(self.arguments, "return_policy", None),
+                      "checks": {}, "detail": message}
+        print(json.dumps(result))
+        self.exit(2)
+
+
 def main():
     import re
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CliParser(description=__doc__)
+    parser.arguments = argparse.Namespace()
     parser.add_argument("artifact", help="project-relative Source.sol:Contract")
     parser.add_argument("--constructor", default="", help="ABI-encoded constructor arguments in hex")
     parser.add_argument("--holder", help="funded address (default: token deployer)")
@@ -104,7 +125,7 @@ def main():
                         help="accept an empty successful return under the optional policy")
     parser.add_argument("--prove", action="store_true", help="check explicit assertions using solc CHC")
     parser.add_argument("--json", action="store_true", help="emit one machine-readable result")
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=parser.arguments)
 
     def report(status, checks, detail):
         print(json.dumps({"schema_version": 1, "mode": "behavior", "artifact": args.artifact,
@@ -112,12 +133,8 @@ def main():
                           "checks": checks, "detail": detail}))
         return {"passed": 0, "failed": 1, "error": 2}[status]
 
-    def invalid(message):
-        if args.json:
-            return report("error", {}, message)
-        parser.error(message)
     if not re.fullmatch(r"[\w./-]+\.sol:[A-Za-z_$][\w$]*", args.artifact):
-        return invalid("expected Source.sol:Contract")
+        parser.error("expected Source.sol:Contract")
     if args.prove:
         from proof import prove
         result = prove(args.artifact)
@@ -125,9 +142,9 @@ def main():
         return 0 if result["status"] == "proved" else 2
     raw = args.constructor.removeprefix("0x")
     if not re.fullmatch(r"(?:[a-fA-F0-9]{2})*", raw):
-        return invalid("invalid constructor bytes")
+        parser.error("invalid constructor bytes")
     if args.holder and not re.fullmatch(r"0x[0-9a-fA-F]{40}", args.holder):
-        return invalid("invalid holder address")
+        parser.error("invalid holder address")
     holder = 'address(bytes20(hex"' + args.holder[2:] + '"))' if args.holder else "address(this)"
     harness = HARNESS.replace("HOLDER", holder).replace("ARGS", raw).replace("ARTIFACT", '"' + args.artifact + '"')
     optional = "if (data.length == 0) return;" if args.return_policy == "optional" else ""
