@@ -2,6 +2,8 @@ name: Token behavior checks
 on:
   push:
     paths: ['verification/**', '.github/workflows/tokencheck.yml']
+  pull_request:
+    paths: ['verification/**', '.github/workflows/tokencheck.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +16,7 @@ jobs:
       - working-directory: verification/fixture
         shell: bash
         run: |
+          python3 check_results.py
           python3 ../tokencheck.py src/Sample.sol:StandardSample
           if python3 ../tokencheck.py src/Sample.sol:MissingReturnSample > "$RUNNER_TEMP/negative.log" 2>&1; then
             exit 1
