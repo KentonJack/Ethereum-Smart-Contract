@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run ERC-20 transfer behavior checks against a local Foundry project."""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -63,6 +64,31 @@ contract TokenBehaviorCheck {
     }
 }
 """
+CHECKS = ("testZero()", "testSelf()", "testFuzzTransfer(uint256)")
+
+
+def json_checks(path, directory):
+    run = subprocess.run(["forge", "test", "--root", ".", "--match-path", str(path), "--json"],
+                         env=dict(os.environ, FOUNDRY_TEST=directory), capture_output=True, text=True)
+    try:
+        suite = json.loads(run.stdout)[f"{os.path.relpath(path)}:TokenBehaviorCheck"]["test_results"]
+        checks = {}
+        for name in CHECKS:
+            result = suite.get(name, {})
+            status = {"Success": "passed", "Failure": "failed"}.get(result.get("status"), "unknown")
+            checks[name] = {"status": status, "reason": result.get("reason")}
+        statuses = {check["status"] for check in checks.values()}
+        if "unknown" in statuses:
+            return "error", checks, suite.get("setUp()", {}).get("reason") or "Incomplete test execution"
+        if "failed" in statuses:
+            return "failed", checks, None
+        if run.returncode == 0:
+            return "passed", checks, None
+    except (KeyError, AttributeError, ValueError, TypeError):
+        pass
+    return "error", {}, (run.stderr or run.stdout or "Invalid Forge output").strip()
+
+
 def main():
     import re
     parser = argparse.ArgumentParser(description=__doc__)
@@ -71,14 +97,26 @@ def main():
     parser.add_argument("--holder", help="funded address (default: token deployer)")
     parser.add_argument("--return-policy", choices=("strict", "optional"), default="strict",
                         help="accept an empty successful return under the optional policy")
+    parser.add_argument("--json", action="store_true", help="emit one machine-readable result")
     args = parser.parse_args()
+
+    def report(status, checks, detail):
+        print(json.dumps({"schema_version": 1, "mode": "behavior", "artifact": args.artifact,
+                          "return_policy": args.return_policy, "status": status,
+                          "checks": checks, "detail": detail}))
+        return {"passed": 0, "failed": 1, "error": 2}[status]
+
+    def invalid(message):
+        if args.json:
+            return report("error", {}, message)
+        parser.error(message)
     if not re.fullmatch(r"[\w./-]+\.sol:[A-Za-z_$][\w$]*", args.artifact):
-        parser.error("expected Source.sol:Contract")
+        return invalid("expected Source.sol:Contract")
     raw = args.constructor.removeprefix("0x")
     if not re.fullmatch(r"(?:[a-fA-F0-9]{2})*", raw):
-        parser.error("invalid constructor bytes")
+        return invalid("invalid constructor bytes")
     if args.holder and not re.fullmatch(r"0x[0-9a-fA-F]{40}", args.holder):
-        parser.error("invalid holder address")
+        return invalid("invalid holder address")
     holder = 'address(bytes20(hex"' + args.holder[2:] + '"))' if args.holder else "address(this)"
     harness = HARNESS.replace("HOLDER", holder).replace("ARGS", raw).replace("ARTIFACT", '"' + args.artifact + '"')
     optional = "if (data.length == 0) return;" if args.return_policy == "optional" else ""
@@ -88,6 +126,8 @@ def main():
         path = Path(directory) / "TokenBehaviorCheck.t.sol"
         path.write_text(harness)
         try:
+            if args.json:
+                return report(*json_checks(path, directory))
             run = subprocess.run(["forge", "test", "--root", ".", "--match-path", str(path),
                                   "--list"], env=dict(os.environ, FOUNDRY_TEST=directory),
                                  capture_output=True, text=True)
@@ -98,6 +138,8 @@ def main():
             return subprocess.run(["forge", "test", "--root", ".", "--match-path", str(path), "-vv"],
                                   env=dict(os.environ, FOUNDRY_TEST=directory)).returncode
         except FileNotFoundError:
+            if args.json:
+                return report("error", {}, "Install Foundry and put forge on PATH.")
             sys.stderr.write("Install Foundry and put forge on PATH.\n")
             return 2
 
