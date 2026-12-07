@@ -1,7 +1,9 @@
-"""Check explicit Solidity assertions in a trusted standalone contract using solc CHC."""
+"""Check explicit Solidity assertions in a trusted local contract using solc CHC."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 
 
 def walk(value):
@@ -17,21 +19,27 @@ def walk(value):
 def proof_report(artifact):
     return {"schema_version": 1, "mode": "proof", "artifact": artifact, "status": "unknown",
               "scope": "Built-in assertions declared in the selected contract under solc CHC semantics",
-              "assertions": [], "diagnostics": []}
+              "source_sha256": {}, "assertions": [], "diagnostics": []}
 
 
-def prove(artifact):
+def prove(artifact, dependencies=()):
     source, contract = artifact.rsplit(":", 1)
     report = proof_report(artifact)
     try:
-        content = Path(source).read_bytes()
+        source = Path(source).as_posix()
+        paths = dict.fromkeys([source, *(Path(item).as_posix() for item in dependencies)])
+        inputs = {name: Path(name).read_bytes() for name in paths}
+        report["source_sha256"] = {name: hashlib.sha256(data).hexdigest() for name, data in inputs.items()}
+        sources = {name: {"content": data.decode("utf-8")} for name, data in inputs.items()}
+        content = inputs[source]
         settings = {"engine": "chc", "targets": ["assert"], "contracts": {source: [contract]},
                     "solvers": ["z3"], "timeout": 10000, "showProvedSafe": True,
                     "showUnsupported": True, "showUnproved": True}
-        request = {"language": "Solidity", "sources": {source: {"content": content.decode()}},
+        request = {"language": "Solidity", "sources": sources,
                    "settings": {"modelChecker": settings, "outputSelection": {"*": {"": ["ast"]}}}}
-        run = subprocess.run(["solc", "--standard-json"],
-                             input=json.dumps(request), capture_output=True, text=True, timeout=90)
+        with tempfile.TemporaryDirectory() as empty_base:
+            run = subprocess.run(["solc", "--base-path", empty_base, "--standard-json"],
+                                 input=json.dumps(request), capture_output=True, text=True, timeout=90)
         if run.returncode:
             raise ValueError(run.stderr or "Compiler failed")
         result = json.loads(run.stdout)
@@ -54,8 +62,8 @@ def prove(artifact):
                 ):
                     blocked = True
         nodes = result.get("sources", {}).get(source, {}).get("ast", {}).get("nodes", [])
-        if any(n["nodeType"] == "ImportDirective" for n in nodes):
-            raise ValueError("Proof mode requires a standalone source without imports")
+        if set(result.get("sources", {})).difference(sources):
+            raise ValueError("Imported files must be supplied explicitly with --proof-source")
         target = next((n for n in nodes if n["nodeType"] == "ContractDefinition" and n["name"] == contract), None)
         if target is None:
             raise ValueError("No compiled AST for selected contract")

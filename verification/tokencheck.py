@@ -54,17 +54,22 @@ contract TokenBehaviorCheck {
         send(holder, a);
         require(token.balanceOf(holder) == a, "self transfer changed balance");
     }
-    function testFuzzTransfer(uint256 seed) public {
+    function checkDebitAndCredit(uint256 amount) internal {
         uint256 a = token.balanceOf(holder);
         uint256 b = token.balanceOf(recipient);
-        uint256 amount = 1 + seed % a;
         send(recipient, amount);
         require(token.balanceOf(holder) == a - amount, "sender debit mismatch");
         require(token.balanceOf(recipient) == b + amount, "recipient credit mismatch");
     }
+    function testFullBalance() public {
+        checkDebitAndCredit(token.balanceOf(holder));
+    }
+    function testFuzzTransfer(uint256 seed) public {
+        checkDebitAndCredit(1 + seed % token.balanceOf(holder));
+    }
 }
 """
-CHECKS = ("testZero()", "testSelf()", "testFuzzTransfer(uint256)")
+CHECKS = ("testZero()", "testSelf()", "testFullBalance()", "testFuzzTransfer(uint256)")
 
 
 def run_checks(path, directory):
@@ -119,11 +124,13 @@ def main():
     parser = CliParser(description=__doc__)
     parser.arguments = argparse.Namespace()
     parser.add_argument("artifact", help="project-relative Source.sol:Contract")
-    parser.add_argument("--constructor", default="", help="ABI-encoded constructor arguments in hex")
+    parser.add_argument("--constructor", help="ABI-encoded constructor arguments in hex")
     parser.add_argument("--holder", help="funded address (default: token deployer)")
-    parser.add_argument("--return-policy", choices=("strict", "optional"), default="strict",
+    parser.add_argument("--return-policy", choices=("strict", "optional"),
                         help="accept an empty successful return under the optional policy")
     parser.add_argument("--prove", action="store_true", help="check explicit assertions using solc CHC")
+    parser.add_argument("--proof-source", action="append", default=[], metavar="FILE",
+                        help="include a trusted local Solidity import in proof mode (repeatable)")
     parser.add_argument("--json", action="store_true", help="emit one machine-readable result")
     args = parser.parse_args(namespace=parser.arguments)
 
@@ -136,11 +143,16 @@ def main():
     if not re.fullmatch(r"[\w./-]+\.sol:[A-Za-z_$][\w$]*", args.artifact):
         parser.error("expected Source.sol:Contract")
     if args.prove:
+        if any(value is not None for value in (args.holder, args.constructor, args.return_policy)):
+            parser.error("--holder, --constructor and --return-policy apply only to behavior checks")
         from proof import prove
-        result = prove(args.artifact)
+        result = prove(args.artifact, args.proof_source)
         print(json.dumps(result, indent=None if args.json else 2))
         return 0 if result["status"] == "proved" else 2
-    raw = args.constructor.removeprefix("0x")
+    if args.proof_source:
+        parser.error("--proof-source requires --prove")
+    args.return_policy = args.return_policy or "strict"
+    raw = (args.constructor or "").removeprefix("0x")
     if not re.fullmatch(r"(?:[a-fA-F0-9]{2})*", raw):
         parser.error("invalid constructor bytes")
     if args.holder and not re.fullmatch(r"0x[0-9a-fA-F]{40}", args.holder):
