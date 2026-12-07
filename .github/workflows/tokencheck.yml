@@ -39,5 +39,4 @@ jobs:
           chmod +x "$RUNNER_TEMP/solc"
           python3 -m pip install --target "$RUNNER_TEMP/solver" z3-solver==4.12.2.0
           export PATH="$RUNNER_TEMP:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/solver/z3/lib"
-          python3 ../tokencheck.py src/AssertedLedger.sol:AssertedLedger --prove --json > "$RUNNER_TEMP/proof.json"
-          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["assertions"][0]["status"] == r["status"] == "proved"' "$RUNNER_TEMP/proof.json"
+          python3 check_proof.py

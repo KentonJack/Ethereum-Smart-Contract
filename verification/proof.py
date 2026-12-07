@@ -36,6 +36,7 @@ def prove(artifact):
             raise ValueError(run.stderr or "Compiler failed")
         result = json.loads(run.stdout)
         safe = set()
+        violations = set()
         blocked = False
         for diagnostic in result.get("errors", []):
             message = diagnostic["message"]
@@ -45,6 +46,9 @@ def prove(artifact):
                 safe.add((loc["start"], loc["end"]))
             else:
                 report["diagnostics"].append(diagnostic.get("formattedMessage", message))
+                if (diagnostic.get("errorCode") == "6328" and loc.get("file") == source
+                        and message.startswith("CHC: Assertion violation happens here.")):
+                    violations.add((loc["start"], loc["end"]))
                 if diagnostic["severity"] == "error" or (
                     diagnostic["severity"] == "warning" and diagnostic.get("errorCode") != "6328"
                 ):
@@ -63,9 +67,17 @@ def prove(artifact):
                 continue
             start, size, _ = map(int, node["src"].split(":"))
             end = start + size
+            span = (start, end)
+            status, evidence = "unknown", "no_safe_finding"
+            if span in violations:
+                evidence = "reported_violation"
+            elif blocked:
+                evidence = "analysis_incomplete"
+            elif span in safe:
+                status, evidence = "proved", "chc_safe"
             report["assertions"].append({"start_byte": start, "end_byte": end,
                                          "expression": content[start:end].decode(),
-                                         "status": "proved" if (start, end) in safe and not blocked else "unknown"})
+                                         "status": status, "evidence": evidence})
         if not report["assertions"]:
             report["diagnostics"].append("No built-in assertions declared in the selected contract")
         elif all(a["status"] == "proved" for a in report["assertions"]):
