@@ -1,12 +1,13 @@
 """Exercise the public CLI from the fixture project root."""
 import json
+import os
 import subprocess
 import sys
 
 
-def check(artifact, expected, code, *args):
+def check(artifact, expected, code, *args, env=None):
     run = subprocess.run([sys.executable, "../tokencheck.py", artifact, "--json", *args],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, env=env)
     report = json.loads(run.stdout)
     assert (run.returncode, report["status"]) == (code, expected), report
     assert report["artifact"] == artifact
@@ -23,3 +24,9 @@ assert "holder needs opening balance" in result["detail"], result
 result = check("src/Sample.sol:MissingReturnSample", "failed", 1)
 assert "one ABI word" in result["checks"]["testZero()"]["reason"]
 check("src/Sample.sol:MissingReturnSample", "passed", 0, "--return-policy", "optional")
+
+for runs, status, code in [(0, "error", 2), (5, "passed", 0)]:
+    result = check("src/Sample.sol:StandardSample", status, code,
+                   env=dict(os.environ, FOUNDRY_FUZZ_RUNS=str(runs)))
+    fuzz = result["checks"]["testFuzzTransfer(uint256)"]
+    assert fuzz["runs"] == runs and fuzz["status"] == ("passed" if runs else "unknown")

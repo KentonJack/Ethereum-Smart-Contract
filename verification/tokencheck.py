@@ -67,7 +67,7 @@ contract TokenBehaviorCheck {
 CHECKS = ("testZero()", "testSelf()", "testFuzzTransfer(uint256)")
 
 
-def json_checks(path, directory):
+def run_checks(path, directory):
     run = subprocess.run(["forge", "test", "--root", ".", "--match-path", str(path), "--json"],
                          env=dict(os.environ, FOUNDRY_TEST=directory), capture_output=True, text=True)
     try:
@@ -77,6 +77,11 @@ def json_checks(path, directory):
             result = suite.get(name, {})
             status = {"Success": "passed", "Failure": "failed"}.get(result.get("status"), "unknown")
             checks[name] = {"status": status, "reason": result.get("reason")}
+            if name == "testFuzzTransfer(uint256)" and status == "passed":
+                runs = result.get("kind", {}).get("Fuzz", {}).get("runs")
+                checks[name]["runs"] = runs
+                if type(runs) is not int or runs <= 0:
+                    checks[name].update(status="unknown", reason="No confirmed positive-transfer fuzz runs")
         statuses = {check["status"] for check in checks.values()}
         if "unknown" in statuses:
             return "error", checks, suite.get("setUp()", {}).get("reason") or "Incomplete test execution"
@@ -132,17 +137,17 @@ def main():
         path = Path(directory) / "TokenBehaviorCheck.t.sol"
         path.write_text(harness)
         try:
+            status, checks, detail = run_checks(path, directory)
             if args.json:
-                return report(*json_checks(path, directory))
-            run = subprocess.run(["forge", "test", "--root", ".", "--match-path", str(path),
-                                  "--list"], env=dict(os.environ, FOUNDRY_TEST=directory),
-                                 capture_output=True, text=True)
-            if run.returncode or not all(name in run.stdout for name in
-                                        ("testZero", "testSelf", "testFuzzTransfer")):
-                sys.stderr.write(run.stdout + run.stderr + "\nCould not discover all checks.\n")
-                return 2
-            return subprocess.run(["forge", "test", "--root", ".", "--match-path", str(path), "-vv"],
-                                  env=dict(os.environ, FOUNDRY_TEST=directory)).returncode
+                return report(status, checks, detail)
+            for name, check in checks.items():
+                reason = check["reason"] or ""
+                if check.get("runs") is not None:
+                    reason = f"{reason} ({check['runs']} runs)".strip()
+                print(f"[{check['status'].upper()}] {name} {reason}".rstrip())
+            if detail:
+                print(detail, file=sys.stderr)
+            return {"passed": 0, "failed": 1, "error": 2}[status]
         except FileNotFoundError:
             if args.json:
                 return report("error", {}, "Install Foundry and put forge on PATH.")
