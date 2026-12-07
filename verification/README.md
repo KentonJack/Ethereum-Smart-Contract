@@ -15,3 +15,7 @@ This profile assumes ordinary fee-free transfers to an unrestricted recipient. I
     python ../tokencheck.py src/Sample.sol:MissingReturnSample
 
 Expect the first command to pass and the second to report “transfer must return one ABI word”. The second fixture adapts the [catalog's missing-return example](https://github.com/KentonJack/awesome-buggy-erc20-tokens/blob/master/ERC20_token_issue_list.md#b1-transfer-no-return) to modern Solidity.
+
+## Caller return policy
+
+The default strict caller requires an ABI-encoded true. For callers that accept empty return data after a successful call, pass `--return-policy optional`. Both modes still check the observed balance changes and reject an explicit false. To compare both caller assumptions on the same source, repeat the MissingReturnSample command above with the optional flag.
