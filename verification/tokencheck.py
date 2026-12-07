@@ -54,17 +54,22 @@ contract TokenBehaviorCheck {
         send(holder, a);
         require(token.balanceOf(holder) == a, "self transfer changed balance");
     }
-    function testFuzzTransfer(uint256 seed) public {
+    function checkDebitAndCredit(uint256 amount) internal {
         uint256 a = token.balanceOf(holder);
         uint256 b = token.balanceOf(recipient);
-        uint256 amount = 1 + seed % a;
         send(recipient, amount);
         require(token.balanceOf(holder) == a - amount, "sender debit mismatch");
         require(token.balanceOf(recipient) == b + amount, "recipient credit mismatch");
     }
+    function testFullBalance() public {
+        checkDebitAndCredit(token.balanceOf(holder));
+    }
+    function testFuzzTransfer(uint256 seed) public {
+        checkDebitAndCredit(1 + seed % token.balanceOf(holder));
+    }
 }
 """
-CHECKS = ("testZero()", "testSelf()", "testFuzzTransfer(uint256)")
+CHECKS = ("testZero()", "testSelf()", "testFullBalance()", "testFuzzTransfer(uint256)")
 
 
 def run_checks(path, directory):

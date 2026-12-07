@@ -18,7 +18,7 @@ holder = "0x" + "00" * 18 + "beef"
 constructor = holder[2:].zfill(64) + format(500, "064x")
 artifact = "src/AllocatedToken.sol:AllocatedToken"
 result = check(artifact, "passed", 0, "--constructor", constructor, "--holder", holder)
-assert len(result["checks"]) == 3 and all(c["status"] == "passed" for c in result["checks"].values())
+assert len(result["checks"]) == 4 and all(c["status"] == "passed" for c in result["checks"].values())
 result = check(artifact, "error", 2, "--constructor", constructor)
 assert "holder needs opening balance" in result["detail"], result
 result = check("src/Sample.sol:MissingReturnSample", "failed", 1)
@@ -50,3 +50,8 @@ for args, mode, status in [
     assert (run.returncode, report["mode"], report["status"]) == (2, mode, status), report
 
 check("src/prefunded/PrefundedToken.sol:PrefundedToken", "passed", 0)
+
+# A reserve policy agrees on zero and self transfers but cannot empty the sender account.
+reserved = check("src/ReserveToken.sol:ReserveToken", "failed", 1)
+assert reserved["checks"]["testFullBalance()"] == {"status": "failed", "reason": "transfer reverted"}
+assert reserved["checks"]["testSelf()"]["status"] == reserved["checks"]["testZero()"]["status"] == "passed"
