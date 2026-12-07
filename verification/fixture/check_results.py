@@ -39,6 +39,9 @@ for args, mode, status in [
     (["--return-policy", "typo"], "behavior", "error"),
     (["malformed", "--prove"], "proof", "unknown"),
     (["--prove"], "proof", "unknown"),
+    (["src/AssertedLedger.sol:AssertedLedger", "--prove", "--holder", holder], "proof", "unknown"),
+    (["src/AssertedLedger.sol:AssertedLedger", "--prove", "--return-policy", "strict"], "proof", "unknown"),
+    (["src/AssertedLedger.sol:AssertedLedger", "--prove", "--constructor", ""], "proof", "unknown"),
     (["--unknown-option", "src/Sample.sol:StandardSample"], "behavior", "error"),
 ]:
     run = subprocess.run([sys.executable, "../tokencheck.py", "--json", *args],
