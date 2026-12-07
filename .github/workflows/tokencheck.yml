@@ -20,3 +20,11 @@ jobs:
           fi
           cat "$RUNNER_TEMP/negative.log"
           grep -Fq 'transfer must return one ABI word' "$RUNNER_TEMP/negative.log"
+          python3 ../tokencheck.py src/Sample.sol:MissingReturnSample --return-policy optional
+          for policy in strict optional; do
+            if python3 ../tokencheck.py src/Sample.sol:FalseReturnSample --return-policy "$policy" > "$RUNNER_TEMP/false.log" 2>&1; then
+              exit 1
+            fi
+            cat "$RUNNER_TEMP/false.log"
+            grep -Fq 'transfer returned false' "$RUNNER_TEMP/false.log"
+          done
