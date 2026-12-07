@@ -38,6 +38,7 @@ contract TokenBehaviorCheck {
         (bool ok, bytes memory data) = address(token).call(
             abi.encodeCall(Token.transfer, (to, amount)));
         require(ok, "transfer reverted");
+        OPTIONAL_RETURN
         require(data.length == 32, "transfer must return one ABI word");
         require(abi.decode(data, (bool)), "transfer returned false");
     }
@@ -68,6 +69,8 @@ def main():
     parser.add_argument("artifact", help="project-relative Source.sol:Contract")
     parser.add_argument("--constructor", default="", help="ABI-encoded constructor arguments in hex")
     parser.add_argument("--holder", help="funded address (default: token deployer)")
+    parser.add_argument("--return-policy", choices=("strict", "optional"), default="strict",
+                        help="accept an empty successful return under the optional policy")
     args = parser.parse_args()
     if not re.fullmatch(r"[\w./-]+\.sol:[A-Za-z_$][\w$]*", args.artifact):
         parser.error("expected Source.sol:Contract")
@@ -78,6 +81,8 @@ def main():
         parser.error("invalid holder address")
     holder = 'address(bytes20(hex"' + args.holder[2:] + '"))' if args.holder else "address(this)"
     harness = HARNESS.replace("HOLDER", holder).replace("ARGS", raw).replace("ARTIFACT", '"' + args.artifact + '"')
+    optional = "if (data.length == 0) return;" if args.return_policy == "optional" else ""
+    harness = harness.replace("OPTIONAL_RETURN", optional)
     # Unique test directory, leaving project files and existing tests untouched.
     with tempfile.TemporaryDirectory(prefix="tokencheck_", dir=".") as directory:
         path = Path(directory) / "TokenBehaviorCheck.t.sol"
