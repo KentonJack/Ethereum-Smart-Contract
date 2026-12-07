@@ -1,4 +1,5 @@
 """Check proof scope at the CLI, including byte offsets in a multi-contract source."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -49,4 +50,13 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
                       'import {value} from "./Value.sol";\n'
                       'contract Answer { function verify() public pure { assert(value() == 42); } }\n')
     assert check(source, "Answer", "unknown", 2)["diagnostics"]
-    check(source, "Answer", "proved", 0, "--proof-source", str(root / "Value.sol"))
+    dependency = root / "Value.sol"
+    supplied = ("--proof-source", str(dependency))
+    original = check(source, "Answer", "proved", 0, *supplied)
+    assert original["source_sha256"] == {
+        str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in (source, dependency)}
+    dependency.write_bytes(dependency.read_bytes().replace(b"return 42", b"return 43"))
+    changed = check(source, "Answer", "unknown", 2, *supplied)
+    assert changed["assertions"][0]["evidence"] == "reported_violation"
+    assert original["source_sha256"][str(source)] == changed["source_sha256"][str(source)]
+    assert original["source_sha256"][str(dependency)] != changed["source_sha256"][str(dependency)]

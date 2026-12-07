@@ -1,4 +1,5 @@
 """Check explicit Solidity assertions in a trusted local contract using solc CHC."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -18,7 +19,7 @@ def walk(value):
 def proof_report(artifact):
     return {"schema_version": 1, "mode": "proof", "artifact": artifact, "status": "unknown",
               "scope": "Built-in assertions declared in the selected contract under solc CHC semantics",
-              "assertions": [], "diagnostics": []}
+              "source_sha256": {}, "assertions": [], "diagnostics": []}
 
 
 def prove(artifact, dependencies=()):
@@ -27,8 +28,10 @@ def prove(artifact, dependencies=()):
     try:
         source = Path(source).as_posix()
         paths = dict.fromkeys([source, *(Path(item).as_posix() for item in dependencies)])
-        sources = {name: {"content": Path(name).read_bytes().decode("utf-8")} for name in paths}
-        content = sources[source]["content"].encode("utf-8")
+        inputs = {name: Path(name).read_bytes() for name in paths}
+        report["source_sha256"] = {name: hashlib.sha256(data).hexdigest() for name, data in inputs.items()}
+        sources = {name: {"content": data.decode("utf-8")} for name, data in inputs.items()}
+        content = inputs[source]
         settings = {"engine": "chc", "targets": ["assert"], "contracts": {source: [contract]},
                     "solvers": ["z3"], "timeout": 10000, "showProvedSafe": True,
                     "showUnsupported": True, "showUnproved": True}
