@@ -1,0 +1,71 @@
+"""Check explicit Solidity assertions in a trusted standalone contract using solc CHC."""
+import json
+from pathlib import Path
+import subprocess
+
+
+def walk(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk(child)
+
+
+def prove(artifact):
+    source, contract = artifact.rsplit(":", 1)
+    report = {"schema_version": 1, "mode": "proof", "artifact": artifact, "status": "unknown",
+              "scope": "Built-in assertions declared in the selected contract under solc CHC semantics",
+              "assertions": [], "diagnostics": []}
+    try:
+        content = Path(source).read_bytes()
+        settings = {"engine": "chc", "targets": ["assert"], "contracts": {source: [contract]},
+                    "solvers": ["z3"], "timeout": 10000, "showProvedSafe": True,
+                    "showUnsupported": True, "showUnproved": True}
+        request = {"language": "Solidity", "sources": {source: {"content": content.decode()}},
+                   "settings": {"modelChecker": settings, "outputSelection": {"*": {"": ["ast"]}}}}
+        run = subprocess.run(["solc", "--standard-json"],
+                             input=json.dumps(request), capture_output=True, text=True, timeout=90)
+        if run.returncode:
+            raise ValueError(run.stderr or "Compiler failed")
+        result = json.loads(run.stdout)
+        safe = set()
+        blocked = False
+        for diagnostic in result.get("errors", []):
+            message = diagnostic["message"]
+            loc = diagnostic.get("sourceLocation", {})
+            if (diagnostic.get("errorCode") == "9576" and diagnostic["severity"] == "info"
+                    and message == "CHC: Assertion violation check is safe!" and loc.get("file") == source):
+                safe.add((loc["start"], loc["end"]))
+            else:
+                report["diagnostics"].append(diagnostic.get("formattedMessage", message))
+                if diagnostic["severity"] == "error" or (
+                    diagnostic["severity"] == "warning" and diagnostic.get("errorCode") != "6328"
+                ):
+                    blocked = True
+        nodes = result.get("sources", {}).get(source, {}).get("ast", {}).get("nodes", [])
+        if any(n["nodeType"] == "ImportDirective" for n in nodes):
+            raise ValueError("Proof mode requires a standalone source without imports")
+        target = next((n for n in nodes if n["nodeType"] == "ContractDefinition" and n["name"] == contract), None)
+        if target is None:
+            raise ValueError("No compiled AST for selected contract")
+        for node in walk(target):
+            if node.get("nodeType") != "FunctionCall":
+                continue
+            kind = node["expression"].get("typeDescriptions", {}).get("typeIdentifier", "")
+            if not kind.startswith("t_function_assert_"):
+                continue
+            start, size, _ = map(int, node["src"].split(":"))
+            end = start + size
+            report["assertions"].append({"start_byte": start, "end_byte": end,
+                                         "expression": content[start:end].decode(),
+                                         "status": "proved" if (start, end) in safe and not blocked else "unknown"})
+        if not report["assertions"]:
+            report["diagnostics"].append("No built-in assertions declared in the selected contract")
+        elif all(a["status"] == "proved" for a in report["assertions"]):
+            report["status"] = "proved"
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        report["diagnostics"].append(str(exc))
+    return report

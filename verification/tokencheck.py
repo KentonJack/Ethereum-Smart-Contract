@@ -97,6 +97,7 @@ def main():
     parser.add_argument("--holder", help="funded address (default: token deployer)")
     parser.add_argument("--return-policy", choices=("strict", "optional"), default="strict",
                         help="accept an empty successful return under the optional policy")
+    parser.add_argument("--prove", action="store_true", help="check explicit assertions using solc CHC")
     parser.add_argument("--json", action="store_true", help="emit one machine-readable result")
     args = parser.parse_args()
 
@@ -112,6 +113,11 @@ def main():
         parser.error(message)
     if not re.fullmatch(r"[\w./-]+\.sol:[A-Za-z_$][\w$]*", args.artifact):
         return invalid("expected Source.sol:Contract")
+    if args.prove:
+        from proof import prove
+        result = prove(args.artifact)
+        print(json.dumps(result, indent=None if args.json else 2))
+        return 0 if result["status"] == "proved" else 2
     raw = args.constructor.removeprefix("0x")
     if not re.fullmatch(r"(?:[a-fA-F0-9]{2})*", raw):
         return invalid("invalid constructor bytes")

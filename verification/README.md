@@ -19,3 +19,15 @@ Expect the first command to pass and the second to report “transfer must retur
 ## Caller return policy
 
 The default strict caller requires an ABI-encoded true. For callers that accept empty return data after a successful call, pass `--return-policy optional`. Both modes still check the observed balance changes and reject an explicit false. To compare both caller assumptions on the same source, repeat the MissingReturnSample command above with the optional flag.
+
+## Machine-readable behavior results
+
+Add `--json` to emit one JSON document. Exit 0 means all three named checks passed, 1 means a behavior check failed, and 2 means the checks could not complete. Inspect `status`, `checks` and `detail`. A passing fuzz test records sampled behavior. The independent AllocatedToken fixture exercises ABI-encoded constructor funding and a non-deployer holder.
+
+## Prove assertions in a local source
+
+From the fixture directory, with native solc 0.8.20 on PATH and its compatible Z3 4.12 shared library installed:
+
+    python3 ../tokencheck.py src/AssertedLedger.sol:AssertedLedger --prove --json
+
+Supply your own standalone Solidity file and contract with built-in `assert(...)` statements. The report names each assertion declared directly in the selected contract, its UTF-8 byte range (end exclusive), and its status. Only an explicit safe finding from solc's CHC engine at that exact source range counts as proved. Exit 0 requires at least one assertion and all listed assertions proved. Exit 2 means unknown. Read diagnostics for counterexamples, unsupported analysis, compiler errors or a missing solver. Other compiler warnings conservatively prevent a proof. The model uses the Solidity source and its preconditions. Reachability of those preconditions is a separate question. Behavior mode's constructor, holder and caller-policy settings apply only to Foundry executions.

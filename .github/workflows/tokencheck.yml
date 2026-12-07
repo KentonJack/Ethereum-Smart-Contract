@@ -31,3 +31,13 @@ jobs:
             cat "$RUNNER_TEMP/false.log"
             grep -Fq 'transfer returned false' "$RUNNER_TEMP/false.log"
           done
+      - name: Check source assertion proof
+        working-directory: verification/fixture
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ethereum/solc-bin/gh-pages/linux-amd64/solc-linux-amd64-v0.8.20+commit.a1b79de6 -o "$RUNNER_TEMP/solc"
+          echo "0479d44fdf9c501c25337fdc540419f1593b884a87b47f023da4f1c700fda782  $RUNNER_TEMP/solc" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/solc"
+          python3 -m pip install --target "$RUNNER_TEMP/solver" z3-solver==4.12.2.0
+          export PATH="$RUNNER_TEMP:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/solver/z3/lib"
+          python3 ../tokencheck.py src/AssertedLedger.sol:AssertedLedger --prove --json > "$RUNNER_TEMP/proof.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["assertions"][0]["status"] == r["status"] == "proved"' "$RUNNER_TEMP/proof.json"
