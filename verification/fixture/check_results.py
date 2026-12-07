@@ -28,6 +28,10 @@ check("src/Sample.sol:MissingReturnSample", "passed", 0, "--return-policy", "opt
 for runs, status, code in [(0, "error", 2), (5, "passed", 0)]:
     result = check("src/Sample.sol:StandardSample", status, code,
                    env=dict(os.environ, FOUNDRY_FUZZ_RUNS=str(runs)))
+    if runs == 0 and not result["checks"]:
+        # Newer Foundry rejects zero runs before starting the suite.
+        assert "fuzz.runs" in result["detail"] and "greater than 0" in result["detail"], result
+        continue
     fuzz = result["checks"]["testFuzzTransfer(uint256)"]
     assert fuzz["runs"] == runs and fuzz["status"] == ("passed" if runs else "unknown")
 
