@@ -45,3 +45,5 @@ for args, mode, status in [
                          capture_output=True, text=True)
     report = json.loads(run.stdout)
     assert (run.returncode, report["mode"], report["status"]) == (2, mode, status), report
+
+check("src/prefunded/PrefundedToken.sol:PrefundedToken", "passed", 0)

@@ -60,3 +60,8 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
     assert changed["assertions"][0]["evidence"] == "reported_violation"
     assert original["source_sha256"][str(source)] == changed["source_sha256"][str(source)]
     assert original["source_sha256"][str(dependency)] != changed["source_sha256"][str(dependency)]
+
+token = Path("src/prefunded/PrefundedToken.sol")
+prefunded = check(token, "PrefundedToken", "proved", 0, "--proof-source", str(token.with_name("OpeningBalances.sol")))
+assert [(a["expression"], a["evidence"]) for a in prefunded["assertions"]] == [
+    ("assert(balanceOf[msg.sender] + amount == opening)", "chc_safe")]
