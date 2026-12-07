@@ -18,3 +18,10 @@ contract StandardSample is Ledger {
 contract MissingReturnSample is Ledger {
     function transfer(address to, uint256 amount) external { move(to, amount); }
 }
+
+contract FalseReturnSample is Ledger {
+    function transfer(address to, uint256 amount) external returns (bool) {
+        move(to, amount);
+        return false;
+    }
+}
