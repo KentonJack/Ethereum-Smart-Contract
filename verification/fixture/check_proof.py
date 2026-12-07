@@ -6,8 +6,8 @@ import sys
 import tempfile
 
 
-def check(source, contract, status, code):
-    run = subprocess.run([sys.executable, "../tokencheck.py", f"{source}:{contract}", "--prove", "--json"],
+def check(source, contract, status, code, *options):
+    run = subprocess.run([sys.executable, "../tokencheck.py", f"{source}:{contract}", "--prove", "--json", *options],
                          capture_output=True, text=True)
     report = json.loads(run.stdout)
     assert (run.returncode, report["status"]) == (code, status), report
@@ -39,3 +39,14 @@ contract Empty {}
     assert [(a["status"], a["evidence"]) for a in mixed["assertions"]] == [
         ("proved", "chc_safe"), ("unknown", "reported_violation")], mixed
     assert check(source, "Empty", "unknown", 2)["assertions"] == []
+
+with tempfile.TemporaryDirectory(dir=".") as directory:
+    root = Path(directory)
+    (root / "Value.sol").write_text("// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n"
+                                    "function value() pure returns (uint) { return 42; }\n")
+    source = root / "Answer.sol"
+    source.write_text('// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\n'
+                      'import {value} from "./Value.sol";\n'
+                      'contract Answer { function verify() public pure { assert(value() == 42); } }\n')
+    assert check(source, "Answer", "unknown", 2)["diagnostics"]
+    check(source, "Answer", "proved", 0, "--proof-source", str(root / "Value.sol"))

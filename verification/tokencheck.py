@@ -124,6 +124,8 @@ def main():
     parser.add_argument("--return-policy", choices=("strict", "optional"), default="strict",
                         help="accept an empty successful return under the optional policy")
     parser.add_argument("--prove", action="store_true", help="check explicit assertions using solc CHC")
+    parser.add_argument("--proof-source", action="append", default=[], metavar="FILE",
+                        help="include a trusted local Solidity import in proof mode (repeatable)")
     parser.add_argument("--json", action="store_true", help="emit one machine-readable result")
     args = parser.parse_args(namespace=parser.arguments)
 
@@ -137,9 +139,11 @@ def main():
         parser.error("expected Source.sol:Contract")
     if args.prove:
         from proof import prove
-        result = prove(args.artifact)
+        result = prove(args.artifact, args.proof_source)
         print(json.dumps(result, indent=None if args.json else 2))
         return 0 if result["status"] == "proved" else 2
+    if args.proof_source:
+        parser.error("--proof-source requires --prove")
     raw = args.constructor.removeprefix("0x")
     if not re.fullmatch(r"(?:[a-fA-F0-9]{2})*", raw):
         parser.error("invalid constructor bytes")
